@@ -989,10 +989,10 @@ dialog select {
     }
 }
 
-@media(max-width:420px) {
+@media(max-width:540px) {
     nav {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(5, minmax(0, 1fr));
         gap: 3px
     }
 
@@ -1007,6 +1007,11 @@ dialog select {
         width: 17px;
         height: 17px
     }
+}
+.notice a { text-decoration: underline; font-weight: 600; }
+@media(max-width:360px) {
+    nav { grid-template-columns: 1fr 1.4fr .95fr .9fr 1fr; gap: 1px; }
+    .nav-link { font-size: .72rem; }
 }
 /* Surfaces share the same accent hues in both themes. */
 :root {
@@ -1169,9 +1174,14 @@ body { isolation: isolate; min-height: 100vh; }
     .atmosphere::before, .atmosphere::after { animation: none; }
     .metric, .panel, .theme-toggle::before { transition: none; }
 }
-@media (min-width:761px) and (max-width:900px) {
+@media (min-width:761px) and (max-width:1100px) {
     .account #space-label { display: none; }
     .nav-inner { gap: 14px; }
+    .nav-link { padding-inline: 8px; }
+}
+@media (min-width:761px) and (max-width:840px) {
+    .nav-inner { padding-inline: 16px; gap: 10px; }
+    .nav-link { padding-inline: 5px; gap: 5px; }
 }
 @media (max-width:420px) {
     .account { gap: 6px; }

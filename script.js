@@ -21,7 +21,7 @@ const Calendar = (() => {
 const Ledger = (() => {
   const sum = (items, read) => items.reduce((total, item) => total + read(item), 0);
   const empty = (key = Calendar.current()) => ({
-    version: 1, salary: 0, limit: 0, recurring: [], goals: [], active: key,
+    version: 1, salary: 0, limit: 0, recurring: [], goals: [], debts: [], active: key,
     months: { [key]: { salary: 0, limit: 0, emergency: 0, automatic: 0, contributions: {}, entries: [] } }
   });
   const fromFund = entry => entry.funding === "reserve" && entry.kind === "extra" && entry.category === "Emergencias";
@@ -108,6 +108,7 @@ const Ledger = (() => {
     const state = empty(start);
     state.salary = 4800000;
     state.limit = 3200000;
+    state.debts.push({id:"sample-computer", name:"Computador", total:1800000, count:6, first:start + "-" + Calendar.days(start), start});
     state.goals = [{ id: "travel", name: "Viaje de vacaciones", target: 4500000, monthly: 300000, start }];
     const samples = [
       [1, "fixed", "Arriendo", "Arriendo", 1100000], [2, "extra", "Mercado del mes", "Alimentación", 245000],
@@ -126,11 +127,51 @@ const Ledger = (() => {
       const end = key === current ? new Date().getDate() : Calendar.days(key);
       month.entries = samples.filter(([d]) => d <= end).map(([d, kind, name, category, amount], index) =>
         ({ id: "sample-" + index, kind, name, category, amount, date: key + "-" + Calendar.pad(d) }));
+      if (i < 2) month.entries.push({id:"sample-payment-" + i, debtId:"sample-computer", name:"Pago de Computador", kind:"fixed", category:"Pago de deuda", amount:300000, date:key + "-" + Calendar.days(key)});
       if (i === 2 && end >= 3) month.entries.push({ id: "sample-emergency", name: "Reparación urgente", date: key + "-03", kind: "extra", category: "Emergencias", funding: "reserve", amount: 80000 });
     }
     return state;
   }
   return { empty, totals, advance, records, demo, goalTotal, contribute, reserve, fromFund, deposits, journal, verifyFund, remove, withdrawals };
+})();
+
+const Debts = (() => {
+  const monthNumber = key => Number(key.slice(0, 4)) * 12 + Number(key.slice(5, 7));
+  function overview(source, key) {
+    const paidById = new Map();
+    for (const [month, record] of Object.entries(source.months)) {
+      if (month > key) continue;
+      for (const entry of record.entries) {
+        if (entry.debtId) paidById.set(entry.debtId, (paidById.get(entry.debtId) || 0) + entry.amount);
+      }
+    }
+    return source.debts.filter(d => d.start <= key).map(debt => {
+      const paid = paidById.get(debt.id) || 0;
+      const base = Math.floor(debt.total / debt.count);
+      const extra = debt.total % debt.count;
+      // Distribute whole pesos across installments, with the extra pesos paid first.
+      const accumulated = n => base * n + Math.min(n, extra);
+      const firstGroup = accumulated(extra);
+      const completed = paid < firstGroup ? Math.floor(paid / (base + 1)) : extra + Math.floor((paid - firstGroup) / base);
+      const scheduled = Math.max(0, Math.min(debt.count, monthNumber(key) - monthNumber(debt.first) + 1));
+      const remaining = debt.total - paid;
+      const nextMonth = remaining ? Calendar.shift(debt.first.slice(0, 7), completed) : null;
+      const nextDate = nextMonth && nextMonth + "-" + Calendar.pad(Math.min(Number(debt.first.slice(-2)), Calendar.days(nextMonth)));
+      return {debt, paid, remaining, completed, nextDate,
+        nextAmount: remaining ? accumulated(completed + 1) - paid : 0,
+        due: Math.max(0, accumulated(scheduled) - paid)};
+    });
+  }
+  function alertText(rows, balance, date) {
+    const due = rows.reduce((total, row) => total + row.due, 0);
+    if (!due) return "";
+    const overdue = rows.some(row => row.nextDate && row.nextDate < date);
+    const shortage = due - Math.max(0, balance);
+    if (!overdue && shortage <= 0) return "";
+    const status = overdue ? "Tienes cuotas vencidas." : "Tienes cuotas pendientes este mes.";
+    return status + (shortage > 0 ? ` Faltan ${money(shortage)} para cubrir los ${money(due)} pendientes.` : ` Quedan ${money(due)} por pagar hasta fin de mes.`);
+  }
+  return {overview, alertText};
 })();
 
 const Storage = (() => {
@@ -140,6 +181,7 @@ const Storage = (() => {
     if (!raw) return null;
     const state = JSON.parse(raw);
     if (state?.version !== 1 || !state.months?.[state.active] || !Array.isArray(state.goals) || !Array.isArray(state.recurring)) throw Error("No se pudo leer el registro guardado.");
+    state.debts ??= [];
     return state;
   }
   const save = state => localStorage.setItem(key, JSON.stringify(state));
@@ -153,6 +195,7 @@ const Storage = (() => {
 
 const Icons = (() => {
   const paths = {
+    card: '<rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 9h20M6 15h4"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',
     moon: '<path d="M20 14A8.5 8.5 0 0 1 10 4a8.5 8.5 0 1 0 10 10Z"/>',
     trash: '<path d="M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7"/>',
@@ -189,6 +232,7 @@ const pages = {
   resumen: ["Resumen", "grid", "Resumen financiero", "Una vista general de tu dinero este mes."],
   movimientos: ["Movimientos", "exchange", "Movimientos", "Consulta tus ingresos y gastos por categoría."],
   ahorros: ["Ahorros", "savings", "Mis ahorros", "Administra tu fondo de emergencias y tus metas de ahorro."],
+  deudas: ["Deudas", "card", "Mis deudas", "Consulta tus cuotas, pagos y saldos pendientes."],
   historial: ["Historial", "history", "Historial mensual", "Consulta los totales guardados al cierre de cada mes."]
 };
 let state, demo, selectedMonth, storageProblem = "";
@@ -320,6 +364,22 @@ function history() {
     return `<article class="panel history-item"><div class="panel-head"><h2>${Calendar.format(key)}</h2><button class="text-btn" data-history="${key}">Ver resumen</button></div><div class="history-grid">${[["Ingresos", t.income], ["Gastos", t.expenses], ["Emergencias", t.emergency], ["Metas de ahorro", t.goals]].map(([label, n]) => `<div><span class="meta">${label}</span><strong>${money(n)}</strong></div>`).join("")}</div></article>`;
   }).join("");
 }
+function debtPage(rows, month, date) {
+  const cards = rows.map(row => {
+    const {debt, paid, remaining, completed, nextDate, nextAmount} = row;
+    const percent = remaining ? Math.min(99, Math.floor(100 * (paid / debt.total))) : 100;
+    const status = !remaining ? "Pagada" : nextDate < date ? "Cuota vencida" : "Próxima cuota";
+    const dueDate = nextDate && Calendar.date(nextDate.slice(0, 7), Number(nextDate.slice(-2))).toLocaleDateString("es-CO", {day:"numeric", month:"short", year:"numeric"});
+    return `<article class="goal purple"><div class="goal-top">${badge("card","purple")}<div class="row-main"><strong>${esc(debt.name)}</strong><small>${completed} de ${debt.count} cuotas pagadas</small></div><span class="goal-percent">${percent}%</span></div>
+      <div class="progress" role="progressbar" aria-label="Porcentaje pagado de ${esc(debt.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><i style="width:${percent}%"></i></div>
+      <div class="budget-line">Pagado<strong>${money(paid)} de ${money(debt.total)}</strong></div><div class="budget-line">Pendiente<strong>${money(remaining)}</strong></div>
+      <div class="budget-line">${status}${remaining ? ` · ${dueDate}<strong>${money(nextAmount)}</strong>` : ""}</div>
+      ${remaining && selectedMonth === state.active ? `<div class="saving-actions"><button class="button" data-pay="${esc(debt.id)}">Registrar pago</button></div>` : ""}</article>`;
+  });
+  const payments = Ledger.records(month, selectedMonth).filter(e => e.debtId);
+  return `<div class="layout"><section class="panel"><div class="panel-head"><h2>Progreso de pago</h2></div><div class="goals-list">${cards.join("") || '<p class="empty">Registra una deuda con su importe y número de cuotas.</p>'}</div></section>
+    <section class="panel"><div class="panel-head"><div><h2>Pagos registrados</h2><p class="meta">${Calendar.format(selectedMonth)}</p></div></div><div class="recent-list">${payments.length ? payments.map(entryRow).join("") : '<p class="empty">Este mes aún no se han registrado pagos de deudas.</p>'}</div></section></div>`;
+}
 function render() {
   page = Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : "resumen";
   const month = state.months[selectedMonth], t = Ledger.totals(month);
@@ -331,16 +391,27 @@ function render() {
   $("month-trigger").innerHTML = Icons("calendar") + Calendar.format(selectedMonth).replace(" de ", " ") + Icons("down");
   $("month-menu").innerHTML = Object.keys(state.months).sort().reverse().map(k => `<button data-month="${k}">${Calendar.format(k)}</button>`).join("");
   const primary = $("main-action");
-  primary.innerHTML = Icons("plus") + (page === "ahorros" ? "Crear meta" : "Nuevo movimiento");
-  primary.dataset.action = page === "ahorros" ? "goal" : "movement";
+  const [action, label] = {ahorros:["goal", "Crear meta"], deudas:["debt", "Nueva deuda"]}[page] || ["movement", "Nuevo movimiento"];
+  primary.innerHTML = Icons("plus") + label;
+  primary.dataset.action = action;
   primary.hidden = selectedMonth !== state.active;
   const alert = month.limit && t.expenses >= month.limit * .9 ? `Tus gastos alcanzaron el ${(t.expenses / month.limit * 100).toLocaleString("es-CO", { maximumFractionDigits: 1 })} % del límite mensual.` : "";
-  $("notice").textContent = storageProblem || alert;
+  const debts = Debts.overview(state, selectedMonth);
+  const asOf = selectedMonth === state.active ? Calendar.today() : selectedMonth + "-" + Calendar.days(selectedMonth);
+  const debtAlert = Debts.alertText(debts, t.balance, asOf);
+  $("notice").textContent = [storageProblem, alert, debtAlert].filter(Boolean).join(" ");
+  if (debtAlert && page !== "deudas") {
+    const link = document.createElement("a");
+    link.href = "#deudas";
+    link.textContent = "Ver deudas";
+    $("notice").append(" ", link);
+  }
   $("notice").hidden = !$("notice").textContent;
   const c = $("content");
   if (page === "resumen") c.innerHTML = metrics(t) + `<div class="layout">${chart(month)}${budget(month, t)}</div><div class="layout">${movements(month, true)}${savings(month, true)}</div>`;
   if (page === "movimientos") c.innerHTML = movements(month, false);
   if (page === "ahorros") c.innerHTML = savings(month, false);
+  if (page === "deudas") c.innerHTML = debtPage(debts, month, asOf);
   if (page === "historial") c.innerHTML = history();
   drawChart();
 }
@@ -351,6 +422,9 @@ const Form = (() => {
   const categories = { fixed: ["Arriendo", "Suscripciones", "Mensualidades", "Créditos", "Otro"], extra: ["Salidas", "Emergencias", "Alimentación", "Transporte", "Otro"], income: ["Freelance", "Ventas", "Regalos", "Otro"] };
   const types = [["extra", "Gasto extra"], ["fixed", "Gasto fijo"], ["income", "Ingreso extra"], ["salary", "Salario mensual"]];
   const titles = { movement: "Nuevo movimiento", salary: "Salario mensual", limit: "Límite de gastos", emergency: "Aporte a emergencias", goal: "Nueva meta de ahorro", settings: "Configurar mis finanzas", withdraw: "Retiro por emergencia", remove: "Eliminar movimiento" };
+  titles.debt = "Nueva deuda";
+  titles.payment = "Registrar pago de cuota";
+  let payment;
   let exampleOnly = false;
   function fundingFields() {
     return `<label id="funding-field" hidden>Pagar con<select name="funding" disabled><option value="reserve">Fondo de emergencias</option><option value="balance">Saldo disponible</option></select></label>`;
@@ -369,11 +443,18 @@ const Form = (() => {
   function open(mode, entry = null) {
     editorMode = mode;
     editorMonth = state.active;
-    removal = entry ? { key: selectedMonth, entry: { ...entry } } : null;
-    exampleOnly = demo && (mode === "remove" || mode === "withdraw");
+    removal = mode === "remove" ? { key: selectedMonth, entry: { ...entry } } : null;
+    payment = mode === "payment" ? entry : null;
+    exampleOnly = demo && ["remove", "withdraw", "payment"].includes(mode);
     const live = demo && !exampleOnly ? Ledger.empty() : state;
     const month = live.months[live.active];
     let fields = "";
+    if (mode === "debt") fields = nameInput("name", "Nombre de la deuda", "Ej. Computador") +
+      amount("total", "Total pendiente (COP)") + amount("count", "Número de cuotas pendientes") +
+      `<label>Primer vencimiento<input type="date" name="first" required value="${Calendar.today()}"></label><p class="helper">Las cuotas son mensuales. El saldo se descuenta cuando registras cada pago.</p>`;
+    if (mode === "payment") fields = `<p class="helper">${esc(payment.debt.name)} · Cuota ${payment.completed + 1} de ${payment.debt.count}</p>
+      <div class="budget-line">Valor a pagar<strong>${money(payment.nextAmount)}</strong></div><div class="budget-line">Saldo disponible<strong>${money(Ledger.totals(month).balance)}</strong></div>
+      <p class="helper">El pago se registrará hoy como gasto fijo.</p>`;
     if (mode === "movement") fields = `<label>Tipo de movimiento<select name="kind">${options(types)}</select></label><div id="movement-inputs">${movementFields("extra")}</div>`;
     if (mode === "withdraw") fields = `<p class="helper">Disponible en el fondo <strong>${money(Ledger.reserve(live))}</strong></p>` +
       nameInput("name", "Motivo de la emergencia", "Ej. Reparación urgente") + amount("amount", "Valor del retiro (COP)") +
@@ -381,6 +462,7 @@ const Form = (() => {
     if (mode === "remove") {
       fields = `<p class="helper">¿Eliminar <strong>${esc(entry.name)}</strong> por <strong>${money(entry.amount)}</strong> de ${Calendar.format(selectedMonth).toLowerCase()}?</p>`;
       if (Ledger.fromFund(entry)) fields += '<p class="helper">El valor del retiro volverá al fondo de emergencias.</p>';
+      if (entry.debtId) fields += '<p class="helper">El importe volverá a quedar pendiente en la deuda.</p>';
       if (entry.id === "salary" || live.recurring.some(e => e.id === entry.id)) fields += '<label>Repetición mensual<select name="scope"><option value="once">Eliminar solo este movimiento</option><option value="future">Eliminar y detener futuras repeticiones</option></select></label>';
     }
     if (mode === "settings" || mode === "salary") fields += amount("salary", "Salario mensual (COP)", live.salary || "", 0) + '<p class="helper">Se repite cada mes. Puedes actualizarlo si cambia tu sueldo.</p>';
@@ -389,7 +471,7 @@ const Form = (() => {
     if (mode === "goal") fields = nameInput("name", "Nombre de la meta", "Ej. Mi computador") + amount("target", "Valor de la meta (COP)") + amount("monthly", "Aporte mensual (COP)") + '<p class="helper">El primer aporte se descuenta este mes. Los aportes terminan al alcanzar la meta.</p>';
     if (demo) fields = (exampleOnly ? '<p class="helper">Estás probando el registro de ejemplo.</p>' : '<p class="helper">Tu primer registro inicia tu espacio personal con saldo en cero y sin los datos de ejemplo.</p>') + fields;
     const submit = $("edit-form").querySelector('[type="submit"]');
-    submit.textContent = mode === "remove" ? "Eliminar" : mode === "withdraw" ? "Registrar retiro" : "Guardar";
+    submit.textContent = {remove:"Eliminar", withdraw:"Registrar retiro", payment:"Confirmar pago"}[mode] || "Guardar";
     submit.classList.toggle("destructive", mode === "remove");
     $("dialog-title").textContent = titles[mode];
     $("fields").innerHTML = fields;
@@ -421,6 +503,22 @@ const Form = (() => {
     };
     const label = k => { const v = get(k); if (!v) throw Error("Completa el nombre o la descripción."); return v.slice(0, 70); };
     const id = () => crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
+    if (editorMode === "debt") {
+      const total = num("total"), count = num("count"), first = get("first");
+      if (count > total) throw Error("Cada cuota debe ser de al menos un peso. Revisa la cantidad de cuotas.");
+      const key = first.slice(0, 7), day = Number(first.slice(8));
+      if (!/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(first) || day < 1 || day > Calendar.days(key)) throw Error("Revisa la fecha del primer vencimiento.");
+      source.debts.push({id:id(), name:label("name"), total, count, first, start:source.active});
+      return;
+    }
+    if (editorMode === "payment") {
+      const current = Debts.overview(source, source.active).find(row => row.debt.id === payment.debt.id);
+      if (!current?.remaining || current.paid !== payment.paid) throw Error("Los pagos de esta deuda cambiaron. Cierra la ventana y revisa el saldo.");
+      if (Ledger.totals(month).balance < current.nextAmount) throw Error("Tu saldo disponible no alcanza para esta cuota. El pago sigue pendiente.");
+      month.entries.push({id:id(), debtId:current.debt.id, name:"Pago de " + current.debt.name, date:Calendar.today(),
+        kind:"fixed", category:"Pago de deuda", amount:current.nextAmount});
+      return;
+    }
     if (editorMode === "remove") {
       const { key, entry } = removal;
       const latest = Ledger.records(source.months[key], key).find(e => e.id === entry.id);
@@ -541,6 +639,11 @@ document.addEventListener("click", event => {
   }
   closeMenu();
   if (!el) return;
+  if (el.dataset.pay) {
+    const row = Debts.overview(state, selectedMonth).find(item => item.debt.id === el.dataset.pay);
+    if (row?.remaining && selectedMonth === state.active) Form.open("payment", row);
+    return;
+  }
   if (el.dataset.remove) {
     const entry = Ledger.records(state.months[selectedMonth], selectedMonth).find(e => e.id === el.dataset.remove);
     if (entry) Form.open("remove", entry);
@@ -592,8 +695,11 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenu();
 window.addEventListener("hashchange", render);
 window.addEventListener("resize", drawChart);
 window.addEventListener("storage", e => { if (e.key === Storage.key || e.key === null) { reloadData(); render(); } });
+let lastDay = Calendar.today();
 function checkMonth() {
   if (Calendar.current() > state.active) { const previous = state.active; reloadData(); if (selectedMonth === previous) selectedMonth = state.active; render(); }
+  else if (Calendar.today() !== lastDay) render();
+  lastDay = Calendar.today();
 }
 window.addEventListener("focus", checkMonth);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkMonth(); });
