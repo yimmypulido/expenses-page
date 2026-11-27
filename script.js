@@ -178,21 +178,18 @@ const Debts = (() => {
 
 const Storage = (() => {
   const key = "nexo.finanzas.v1";
-  function read() {
-    const raw = localStorage.getItem(key);
+  const exampleKey = "nexo.ejemplo.v1";
+  function latest(storageKey = key) {
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return null;
     const state = JSON.parse(raw);
     if (state?.version !== 1 || !state.months?.[state.active] || !Array.isArray(state.goals) || !Array.isArray(state.recurring)) throw Error("No se pudo leer el registro guardado.");
     state.debts ??= [];
+    if (state.active < Calendar.current()) save(Ledger.advance(state), storageKey);
     return state;
   }
-  const save = state => localStorage.setItem(key, JSON.stringify(state));
-  function latest() {
-    const state = read();
-    if (state && state.active < Calendar.current()) save(Ledger.advance(state));
-    return state;
-  }
-  return { key, latest, save };
+  const save = (state, storageKey = key) => localStorage.setItem(storageKey, JSON.stringify(state));
+  return { key, exampleKey, latest, save };
 })();
 
 const Icons = (() => {
@@ -233,16 +230,33 @@ const linkButton = (action, label) => `<button class="text-btn" data-action="${a
 let state, demo, selectedMonth, storageProblem = "";
 let chartMode = "Saldo", filter = "Todos", editorMode = "", editorMonth = "";
 let removal = null;
+const viewKey = "nexo.vista.v1";
+function restoreView() {
+  try {
+    const view = JSON.parse(localStorage.getItem(viewKey));
+    if (!view) return;
+    if (Object.hasOwn(state.months, view.month)) selectedMonth = view.month;
+    if (["Saldo", "Ingresos", "Gastos"].includes(view.series)) chartMode = view.series;
+    if (["Todos", "Ingresos", "Gastos fijos", "Gastos extras"].includes(view.filter)) filter = view.filter;
+  } catch { /* Defaults keep the panel usable if preferences are unavailable. */ }
+}
+function saveView() {
+  try {
+    const month = selectedMonth === state.active ? null : selectedMonth;
+    localStorage.setItem(viewKey, JSON.stringify({month, series:chartMode, filter}));
+  } catch { toast("No se pudieron guardar las preferencias de vista."); }
+}
 function reloadData() {
   try {
     state = Storage.latest();
+    demo = !state;
+    if (demo) state = Storage.latest(Storage.exampleKey) || Ledger.demo();
     storageProblem = "";
   } catch {
     storageProblem = "No se pudo acceder a tus datos guardados. Revisa el almacenamiento de este navegador.";
-    state = null;
+    demo = true;
+    state = Ledger.demo();
   }
-  demo = !state;
-  if (demo) state = Ledger.demo();
   if (!state.months[selectedMonth]) selectedMonth = state.active;
 }
 function terrain() {
@@ -702,9 +716,16 @@ document.addEventListener("click", event => {
     if (entry) Form.open("remove", entry);
     return;
   }
-  if (el.dataset.month) { selectedMonth = el.dataset.month; render(); return; }
-  if (el.dataset.series) { chartMode = el.dataset.series; render(); document.querySelector(`[data-series="${chartMode}"]`)?.focus({ preventScroll: true }); return; }
-  if (el.dataset.filter) { filter = el.dataset.filter; render(); document.querySelector(`[data-filter="${filter}"]`)?.focus({ preventScroll: true }); return; }
+  if (el.dataset.month || el.dataset.series || el.dataset.filter) {
+    if (el.dataset.month) selectedMonth = el.dataset.month;
+    if (el.dataset.series) chartMode = el.dataset.series;
+    if (el.dataset.filter) filter = el.dataset.filter;
+    saveView();
+    render();
+    if (el.dataset.series) document.querySelector(`[data-series="${chartMode}"]`)?.focus({preventScroll:true});
+    if (el.dataset.filter) document.querySelector(`[data-filter="${filter}"]`)?.focus({preventScroll:true});
+    return;
+  }
   const action = el.dataset.action;
   if (!action) return;
   if (action === "close") { $("editor").close(); return; }
@@ -720,14 +741,15 @@ $("edit-form").addEventListener("submit", async event => {
   const save = () => {
     const saved = Storage.latest();
     if (Form.exampleOnly && (saved || !demo)) throw Error("Tu espacio personal ya está activo. Cierra esta ventana y revisa tus datos.");
-    const candidate = Form.exampleOnly ? structuredClone(state) : saved || Ledger.empty();
+    const candidate = Form.exampleOnly ? Storage.latest(Storage.exampleKey) || Ledger.demo() : saved || Ledger.empty();
     if (editorMonth !== candidate.active) throw Error("El mes cambió. Cierra este formulario y vuelve a abrirlo.");
     Form.apply(data, candidate);
-    if (!Form.exampleOnly) Storage.save(candidate);
+    Storage.save(candidate, Form.exampleOnly ? Storage.exampleKey : Storage.key);
     state = candidate;
     demo = Form.exampleOnly;
     storageProblem = "";
     selectedMonth = editorMode === "remove" ? removal.key : state.active;
+    saveView();
   };
   try {
     if (navigator.locks) await navigator.locks.request(Storage.key, save);
@@ -744,7 +766,9 @@ $("edit-form").addEventListener("submit", async event => {
 $("editor").querySelector('[data-action="close"]').innerHTML = Icons("close");
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenu(); });
 window.addEventListener("resize", drawChart);
-window.addEventListener("storage", e => { if (e.key === Storage.key || e.key === null) { reloadData(); render(); } });
+window.addEventListener("storage", e => {
+  if (e.key === Storage.key || (demo && e.key === Storage.exampleKey) || e.key === null) { reloadData(); render(); }
+});
 let lastDay = Calendar.today();
 function checkMonth() {
   if (Calendar.current() > state.active) { const previous = state.active; reloadData(); if (selectedMonth === previous) selectedMonth = state.active; render(); }
@@ -756,4 +780,5 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) chec
 setInterval(checkMonth, 30000);
 Appearance.init();
 reloadData();
+restoreView();
 render();
