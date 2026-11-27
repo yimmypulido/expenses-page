@@ -108,7 +108,7 @@ const Ledger = (() => {
     const state = empty(start);
     state.salary = 4800000;
     state.limit = 3200000;
-    state.debts.push({id:"sample-computer", name:"Computador", total:1800000, count:6, first:start + "-" + Calendar.days(start), start});
+    state.debts.push({ id: "sample-computer", name: "Computador", total: 1800000, count: 6, first: start + "-" + Calendar.days(start), start });
     state.goals = [{ id: "travel", name: "Viaje de vacaciones", target: 4500000, monthly: 300000, start }];
     const samples = [
       [1, "fixed", "Arriendo", "Arriendo", 1100000], [2, "extra", "Mercado del mes", "Alimentación", 245000],
@@ -127,7 +127,7 @@ const Ledger = (() => {
       const end = key === current ? new Date().getDate() : Calendar.days(key);
       month.entries = samples.filter(([d]) => d <= end).map(([d, kind, name, category, amount], index) =>
         ({ id: "sample-" + index, kind, name, category, amount, date: key + "-" + Calendar.pad(d) }));
-      if (i < 2) month.entries.push({id:"sample-payment-" + i, debtId:"sample-computer", name:"Pago de Computador", kind:"fixed", category:"Pago de deuda", amount:300000, date:key + "-" + Calendar.days(key)});
+      if (i < 2) month.entries.push({ id: "sample-payment-" + i, debtId: "sample-computer", name: "Pago de Computador", kind: "fixed", category: "Pago de deuda", amount: 300000, date: key + "-" + Calendar.days(key) });
       if (i === 2 && end >= 3) month.entries.push({ id: "sample-emergency", name: "Reparación urgente", date: key + "-03", kind: "extra", category: "Emergencias", funding: "reserve", amount: 80000 });
     }
     return state;
@@ -157,9 +157,11 @@ const Debts = (() => {
       const remaining = debt.total - paid;
       const nextMonth = remaining ? Calendar.shift(debt.first.slice(0, 7), completed) : null;
       const nextDate = nextMonth && nextMonth + "-" + Calendar.pad(Math.min(Number(debt.first.slice(-2)), Calendar.days(nextMonth)));
-      return {debt, paid, remaining, completed, nextDate,
+      return {
+        debt, paid, remaining, completed, nextDate,
         nextAmount: remaining ? accumulated(completed + 1) - paid : 0,
-        due: Math.max(0, accumulated(scheduled) - paid)};
+        due: Math.max(0, accumulated(scheduled) - paid)
+      };
     });
   }
   function alertText(rows, balance, date) {
@@ -171,7 +173,7 @@ const Debts = (() => {
     const status = overdue ? "Tienes cuotas vencidas." : "Tienes cuotas pendientes este mes.";
     return status + (shortage > 0 ? ` Faltan ${money(shortage)} para cubrir los ${money(due)} pendientes.` : ` Quedan ${money(due)} por pagar hasta fin de mes.`);
   }
-  return {overview, alertText};
+  return { overview, alertText };
 })();
 
 const Storage = (() => {
@@ -357,11 +359,11 @@ function history() {
 }
 function debtPage(rows, month, date) {
   const cards = rows.map(row => {
-    const {debt, paid, remaining, completed, nextDate, nextAmount} = row;
+    const { debt, paid, remaining, completed, nextDate, nextAmount } = row;
     const percent = remaining ? Math.min(99, Math.floor(100 * (paid / debt.total))) : 100;
     const status = !remaining ? "Pagada" : nextDate < date ? "Cuota vencida" : "Próxima cuota";
-    const dueDate = nextDate && Calendar.date(nextDate.slice(0, 7), Number(nextDate.slice(-2))).toLocaleDateString("es-CO", {day:"numeric", month:"short", year:"numeric"});
-    return `<article class="goal purple"><div class="goal-top">${badge("card","purple")}<div class="row-main"><strong>${esc(debt.name)}</strong><small>${completed} de ${debt.count} cuotas pagadas</small></div><span class="goal-percent">${percent}%</span></div>
+    const dueDate = nextDate && Calendar.date(nextDate.slice(0, 7), Number(nextDate.slice(-2))).toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric" });
+    return `<article class="goal purple"><div class="goal-top">${badge("card", "purple")}<div class="row-main"><strong>${esc(debt.name)}</strong><small>${completed} de ${debt.count} cuotas pagadas</small></div><span class="goal-percent">${percent}%</span></div>
       <div class="progress" role="progressbar" aria-label="Porcentaje pagado de ${esc(debt.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><i style="width:${percent}%"></i></div>
       <div class="budget-line">Pagado<strong>${money(paid)} de ${money(debt.total)}</strong></div><div class="budget-line">Pendiente<strong>${money(remaining)}</strong></div>
       <div class="budget-line">${status}${remaining ? ` · ${dueDate}<strong>${money(nextAmount)}</strong>` : ""}</div>
@@ -449,7 +451,7 @@ const Form = (() => {
     if (mode === "goal") fields = nameInput("name", "Nombre de la meta", "Ej. Mi computador") + amount("target", "Valor de la meta (COP)") + amount("monthly", "Aporte mensual (COP)") + '<p class="helper">El primer aporte se descuenta este mes. Los aportes terminan al alcanzar la meta.</p>';
     if (demo) fields = (exampleOnly ? '<p class="helper">Estás probando el registro de ejemplo.</p>' : '<p class="helper">Tu primer registro inicia tu espacio personal con saldo en cero y sin los datos de ejemplo.</p>') + fields;
     const submit = $("edit-form").querySelector('[type="submit"]');
-    submit.textContent = {remove:"Eliminar", withdraw:"Registrar retiro", payment:"Confirmar pago"}[mode] || "Guardar";
+    submit.textContent = { remove: "Eliminar", withdraw: "Registrar retiro", payment: "Confirmar pago" }[mode] || "Guardar";
     submit.classList.toggle("destructive", mode === "remove");
     $("dialog-title").textContent = titles[mode];
     $("fields").innerHTML = fields;
@@ -486,15 +488,17 @@ const Form = (() => {
       if (count > total) throw Error("Cada cuota debe ser de al menos un peso. Revisa la cantidad de cuotas.");
       const key = first.slice(0, 7), day = Number(first.slice(8));
       if (!/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(first) || day < 1 || day > Calendar.days(key)) throw Error("Revisa la fecha del primer vencimiento.");
-      source.debts.push({id:id(), name:label("name"), total, count, first, start:source.active});
+      source.debts.push({ id: id(), name: label("name"), total, count, first, start: source.active });
       return;
     }
     if (editorMode === "payment") {
       const current = Debts.overview(source, source.active).find(row => row.debt.id === payment.debt.id);
       if (!current?.remaining || current.paid !== payment.paid) throw Error("Los pagos de esta deuda cambiaron. Cierra la ventana y revisa el saldo.");
       if (Ledger.totals(month).balance < current.nextAmount) throw Error("Tu saldo disponible no alcanza para esta cuota. El pago sigue pendiente.");
-      month.entries.push({id:id(), debtId:current.debt.id, name:"Pago de " + current.debt.name, date:Calendar.today(),
-        kind:"fixed", category:"Pago de deuda", amount:current.nextAmount});
+      month.entries.push({
+        id: id(), debtId: current.debt.id, name: "Pago de " + current.debt.name, date: Calendar.today(),
+        kind: "fixed", category: "Pago de deuda", amount: current.nextAmount
+      });
       return;
     }
     if (editorMode === "remove") {
@@ -552,6 +556,75 @@ function closeMenu() {
   $("month-menu").hidden = true;
   $("month-trigger").setAttribute("aria-expanded", "false");
 }
+
+function initScrollMotion() {
+  const sections = Array.from(document.querySelectorAll(".scroll-section"));
+  const atmosphere = document.querySelector(".atmosphere");
+  const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+  let ranges = [], maxScroll = 0, frame = 0, measure = true;
+
+  function draw() {
+    frame = 0;
+    const y = window.scrollY;
+    if (measure) {
+      // Measure the stationary section, never the children being transformed.
+      const height = document.documentElement.clientHeight;
+      maxScroll = Math.max(0, document.documentElement.scrollHeight - height);
+      ranges = sections.map(section => {
+        const top = section.getBoundingClientRect().top + y;
+        return { section, start: top - height, end: Math.min(maxScroll, top - height * 0.52) };
+      });
+      measure = false;
+    }
+    for (const { section, start, end } of ranges) {
+      if (y < start || y >= end || end <= start) {
+        if (section.hasAttribute("data-entering")) {
+          section.removeAttribute("data-entering");
+          section.style.removeProperty("--depth");
+        }
+        continue;
+      }
+      const p = (y - start) / (end - start);
+      // Ease to a flat, stationary surface when the section reaches reading height.
+      const depth = 1 - p * p * (3 - 2 * p);
+      section.style.setProperty("--depth", depth.toFixed(4));
+      section.toggleAttribute("data-entering", true);
+    }
+    const progress = maxScroll ? Math.max(0, Math.min(1, y / maxScroll)) : 0;
+    atmosphere.style.setProperty("--contour-offset", (-90 * progress).toFixed(2) + "px");
+  }
+  function schedule() {
+    if (motion.matches && !frame) frame = requestAnimationFrame(draw);
+  }
+  function layoutChanged() {
+    measure = true;
+    schedule();
+  }
+  const observer = new ResizeObserver(layoutChanged);
+  function configure() {
+    if (motion.matches) {
+      window.addEventListener("scroll", schedule, { passive: true });
+      window.addEventListener("resize", layoutChanged);
+      observer.observe(document.body);
+      sections.forEach(section => observer.observe(section));
+      layoutChanged();
+    } else {
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", layoutChanged);
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      frame = 0;
+      for (const section of sections) {
+        section.removeAttribute("data-entering");
+        section.style.removeProperty("--depth");
+      }
+      atmosphere.style.removeProperty("--contour-offset");
+    }
+  }
+  motion.addEventListener("change", configure);
+  configure();
+}
+
 const Appearance = (() => {
   const key = "nexo.apariencia";
   const system = matchMedia("(prefers-color-scheme: dark)");
@@ -592,17 +665,7 @@ const Appearance = (() => {
     read();
     paint();
     for (const control of document.querySelectorAll("[data-create]")) control.insertAdjacentHTML("afterbegin", Icons("plus"));
-    if ("IntersectionObserver" in window) {
-      const observer = new IntersectionObserver(entries => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("in-view");
-            observer.unobserve(entry.target);
-          }
-        }
-      });
-      document.querySelectorAll(".scroll-section").forEach(section => observer.observe(section));
-    }
+    initScrollMotion();
     button.addEventListener("click", () => {
       preference = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
       try { localStorage.setItem(key, preference); } catch { toast("Tema aplicado para esta sesión"); }

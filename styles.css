@@ -1116,20 +1116,40 @@ body { isolation: isolate; min-height: 100vh; }
 }
 @media (max-width:420px) {
     .account { gap: 6px; }
+    .account #space-label { white-space: normal; text-align: end; }
     .delete-button { flex-basis: 27px; width: 27px; }
     .row-main small { overflow-wrap: anywhere; }
 }
 
 .scroll-section {
+    position: relative;
     margin-block-start: clamp(2.5rem, 5vw, 4.5rem);
     padding-block-start: clamp(1.5rem, 3vw, 2.5rem);
     border-top: 1px solid var(--line);
 }
 .scroll-section > .page-head { margin-top: 0; }
 @media (prefers-reduced-motion: no-preference) {
-    .scroll-section.in-view { animation: section-enter .45s ease-out; }
-    @keyframes section-enter {
-        from { opacity: 0; transform: translateY(12px); }
-        to { opacity: 1; transform: translateY(0); }
+    .atmosphere::after {
+        translate: 0 var(--contour-offset, 0px);
+    }
+    .scroll-section[data-entering] > .page-head {
+        transform-origin: 50% 100%;
+        transform: perspective(900px) translate3d(0, calc(22px * var(--depth)), calc(-60px * var(--depth)))
+                   rotateX(calc(-22deg * var(--depth)));
+    }
+    .scroll-section[data-entering] > div {
+        transform-origin: 50% 0;
+        transform: perspective(1100px) translate3d(0, calc(36px * var(--depth)), calc(-82px * var(--depth)));
+    }
+    .scroll-section[data-entering]::before {
+        content: "";
+        position: absolute;
+        inset: -1px 0 auto;
+        height: 2px;
+        pointer-events: none;
+        background: linear-gradient(90deg, transparent, var(--cyan) 40%, var(--lime) 65%, transparent);
+        opacity: calc(.8 * var(--depth));
+        transform-origin: left center;
+        transform: scaleX(calc(1 - .72 * var(--depth)));
     }
 }
