@@ -87,14 +87,14 @@ a {
     background: #161719
 }
 
-.nav-inner,
+.header-inner,
 main {
     width: min(1440px, 100%);
     margin: auto;
     padding-inline: clamp(20px, 4vw, 64px)
 }
 
-.nav-inner {
+.header-inner {
     min-height: 75px;
     display: flex;
     align-items: center;
@@ -114,12 +114,7 @@ main {
     color: var(--lime)
 }
 
-nav {
-    display: flex;
-    gap: 5px
-}
 
-.nav-link,
 .button,
 .icon-button,
 .avatar,
@@ -134,22 +129,8 @@ nav {
     gap: 8px
 }
 
-.nav-link {
-    font-size: .88rem;
-    color: #a9aab1;
-    padding: 10px 14px;
-    border-radius: 7px;
-    font-weight: 550
-}
 
-.nav-link.active {
-    color: var(--lime);
-    background: #282f24
-}
 
-.nav-link:hover {
-    background: #26272a
-}
 
 .ico {
     width: 18px;
@@ -196,7 +177,8 @@ p {
     margin: 0
 }
 
-h1 {
+h1,
+.scroll-section > header h2 {
     font-size: clamp(1.75rem, 2.4vw, 2.25rem);
     letter-spacing: -1.25px;
     line-height: 1.22;
@@ -400,6 +382,7 @@ h1 {
 }
 
 .panel h2,
+.panel h3,
 dialog h2 {
     font-size: 1.09rem;
     letter-spacing: -.45px;
@@ -826,13 +809,10 @@ dialog select {
 }
 
 @media(max-width:1050px) {
-    .nav-inner {
+    .header-inner {
         gap: 25px
     }
 
-    .nav-link {
-        padding: 9px
-    }
 
     .account {
         gap: 8px
@@ -863,17 +843,16 @@ dialog select {
         gap: 12px
     }
 
-    .nav-inner,
+    .header-inner,
     main {
         padding-inline: 24px
     }
 }
 
 @media(max-width:760px) {
-    .nav-inner {
-        flex-wrap: wrap;
-        gap: 0;
-        padding-top: 12px
+    .header-inner {
+        min-height: 62px;
+        gap: 8px
     }
 
     .brand {
@@ -884,17 +863,7 @@ dialog select {
         order: 1
     }
 
-    nav {
-        order: 2;
-        width: 100%;
-        margin: 10px 0 8px;
-        justify-content: space-between
-    }
 
-    .nav-link {
-        font-size: .8rem;
-        gap: 6px
-    }
 
     .page-head {
         align-items: flex-start;
@@ -934,7 +903,7 @@ dialog select {
         margin: 14px 0
     }
 
-    .nav-inner,
+    .header-inner,
     main {
         padding-inline: 16px
     }
@@ -951,13 +920,8 @@ dialog select {
 }
 
 @media(max-width:400px) {
-    .nav-link {
-        padding: 8px 5px
-    }
 
-    .nav-link .ico {
-        width: 15px
-    }
+
 
     .metric {
         padding: 12px
@@ -989,30 +953,6 @@ dialog select {
     }
 }
 
-@media(max-width:540px) {
-    nav {
-        display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
-        gap: 3px
-    }
-
-    .nav-link {
-        flex-direction: column;
-        gap: 4px;
-        padding: 6px 2px;
-        font-size: .77rem
-    }
-
-    .nav-link .ico {
-        width: 17px;
-        height: 17px
-    }
-}
-.notice a { text-decoration: underline; font-weight: 600; }
-@media(max-width:360px) {
-    nav { grid-template-columns: 1fr 1.4fr .95fr .9fr 1fr; gap: 1px; }
-    .nav-link { font-size: .72rem; }
-}
 /* Surfaces share the same accent hues in both themes. */
 :root {
     --bg: #101613;
@@ -1087,9 +1027,9 @@ body { isolation: isolate; min-height: 100vh; }
 @keyframes ambient-drift { to { transform: translate3d(-5%, 5%, 0) scale(1.08); } }
 @keyframes contour-drift { to { transform: translate3d(-4%, 6%, 0) rotate(-6deg); } }
 .topbar { background: var(--header); }
-.nav-link, .chart-note, .helper, .budget-line, .metric-head { color: var(--muted); }
-.nav-link.active, .chip.active { background: var(--active); }
-.nav-link:hover, .menu button:hover { background: var(--surface-raised); }
+.chart-note, .helper, .budget-line, .metric-head { color: var(--muted); }
+.chip.active { background: var(--active); }
+.menu button:hover { background: var(--surface-raised); }
 .button, .icon-button, .avatar {
     background: var(--surface-raised);
     border-color: var(--line);
@@ -1174,17 +1114,22 @@ body { isolation: isolate; min-height: 100vh; }
     .atmosphere::before, .atmosphere::after { animation: none; }
     .metric, .panel, .theme-toggle::before { transition: none; }
 }
-@media (min-width:761px) and (max-width:1100px) {
-    .account #space-label { display: none; }
-    .nav-inner { gap: 14px; }
-    .nav-link { padding-inline: 8px; }
-}
-@media (min-width:761px) and (max-width:840px) {
-    .nav-inner { padding-inline: 16px; gap: 10px; }
-    .nav-link { padding-inline: 5px; gap: 5px; }
-}
 @media (max-width:420px) {
     .account { gap: 6px; }
     .delete-button { flex-basis: 27px; width: 27px; }
     .row-main small { overflow-wrap: anywhere; }
+}
+
+.scroll-section {
+    margin-block-start: clamp(2.5rem, 5vw, 4.5rem);
+    padding-block-start: clamp(1.5rem, 3vw, 2.5rem);
+    border-top: 1px solid var(--line);
+}
+.scroll-section > .page-head { margin-top: 0; }
+@media (prefers-reduced-motion: no-preference) {
+    .scroll-section.in-view { animation: section-enter .45s ease-out; }
+    @keyframes section-enter {
+        from { opacity: 0; transform: translateY(12px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
 }

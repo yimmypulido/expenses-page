@@ -14,33 +14,56 @@
   <div class="atmosphere" aria-hidden="true"></div>
   <a class="skip" href="#main">Ir al contenido</a>
   <header class="topbar">
-    <div class="nav-inner">
-      <a class="brand" href="#resumen" aria-label="Nexo, resumen">
+    <div class="header-inner">
+      <span class="brand">
         <svg width="31" height="32" viewBox="0 0 36 36" aria-hidden="true">
           <path fill="currentColor" d="M1 29 12 7h7L8 29zM13 7h7l4 11-4 8zM19 29 30 7h6L25 29z" />
         </svg>Nexo
-      </a>
-      <nav aria-label="Navegación principal" id="nav"></nav>
+      </span>
       <div class="account"><span id="space-label"></span><button type="button" id="theme-toggle" class="theme-toggle" aria-label="Cambiar tema"></button><button type="button" data-action="settings" class="avatar"
           aria-label="Configurar mis finanzas" title="Configurar mis finanzas"></button></div>
     </div>
   </header>
   <main id="main" tabindex="-1">
-    <header class="page-head">
-      <div>
-        <h1 id="page-title"></h1>
-        <p id="page-desc"></p>
-      </div>
-      <div class="actions">
-        <div class="month-wrap"><button id="month-trigger" class="button period" aria-expanded="false"
-            aria-controls="month-menu"></button>
-          <div id="month-menu" class="menu" hidden></div>
-        </div>
-        <button class="button primary" id="main-action"></button>
-      </div>
-    </header>
-    <p id="notice" class="notice" role="status" hidden></p>
-    <div id="content"></div>
+    <div id="content">
+      <section id="resumen" aria-labelledby="page-title">
+        <header class="page-head">
+          <div>
+            <h1 id="page-title">Resumen financiero</h1>
+            <p>Una vista general de tu dinero este mes.</p>
+          </div>
+          <div class="actions">
+            <div class="month-wrap"><button id="month-trigger" class="button period" aria-expanded="false"
+                aria-controls="month-menu"></button>
+              <div id="month-menu" class="menu" hidden></div>
+            </div>
+            <button class="button primary" data-action="movement" data-create>Nuevo movimiento</button>
+          </div>
+        </header>
+        <p id="notice" class="notice" role="status" hidden></p>
+        <div id="summary-body"></div>
+      </section>
+      <section class="scroll-section" id="movimientos" aria-labelledby="movement-title">
+        <header class="page-head"><div><h2 id="movement-title">Movimientos</h2><p>Consulta tus ingresos y gastos por categoría.</p></div>
+          <button class="button primary" data-action="movement" data-create>Nuevo movimiento</button></header>
+        <div id="movement-body"></div>
+      </section>
+      <section class="scroll-section" id="ahorros" aria-labelledby="savings-title">
+        <header class="page-head"><div><h2 id="savings-title">Mis ahorros</h2><p>Administra tu fondo de emergencias y tus metas de ahorro.</p></div>
+          <button class="button primary" data-action="goal" data-create>Crear meta</button></header>
+        <div id="savings-body"></div>
+      </section>
+      <section class="scroll-section" id="deudas" aria-labelledby="debt-title">
+        <header class="page-head"><div><h2 id="debt-title">Mis deudas</h2><p>Consulta tus cuotas, pagos y saldos pendientes.</p></div>
+          <button class="button primary" data-action="debt" data-create>Nueva deuda</button></header>
+        <p id="debt-notice" class="notice" hidden></p>
+        <div id="debt-body"></div>
+      </section>
+      <section class="scroll-section" id="historial" aria-labelledby="history-title">
+        <header class="page-head"><div><h2 id="history-title">Historial mensual</h2><p>Consulta los totales guardados al cierre de cada mes.</p></div></header>
+        <div id="history-body"></div>
+      </section>
+    </div>
   </main>
   <dialog id="editor" aria-labelledby="dialog-title">
     <form id="edit-form">

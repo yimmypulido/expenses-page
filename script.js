@@ -228,15 +228,8 @@ const short = n => Math.abs(n) >= 1000000 ? (n / 1000000).toLocaleString("es-CO"
 const badge = (icon, color, cls = "row-icon") => `<span class="${cls} ${color}">${Icons(icon)}</span>`;
 const edit = (action, label) => `<button class="icon-button" data-action="${action}" aria-label="${label}" title="${label}">${Icons("edit")}</button>`;
 const linkButton = (action, label) => `<button class="text-btn" data-action="${action}">${label}</button>`;
-const pages = {
-  resumen: ["Resumen", "grid", "Resumen financiero", "Una vista general de tu dinero este mes."],
-  movimientos: ["Movimientos", "exchange", "Movimientos", "Consulta tus ingresos y gastos por categoría."],
-  ahorros: ["Ahorros", "savings", "Mis ahorros", "Administra tu fondo de emergencias y tus metas de ahorro."],
-  deudas: ["Deudas", "card", "Mis deudas", "Consulta tus cuotas, pagos y saldos pendientes."],
-  historial: ["Historial", "history", "Historial mensual", "Consulta los totales guardados al cierre de cada mes."]
-};
 let state, demo, selectedMonth, storageProblem = "";
-let page = "resumen", chartMode = "Saldo", filter = "Todos", editorMode = "", editorMonth = "";
+let chartMode = "Saldo", filter = "Todos", editorMode = "", editorMonth = "";
 let removal = null;
 function reloadData() {
   try {
@@ -326,18 +319,18 @@ function entryRow(entry) {
   const day = Calendar.date(entry.date.slice(0, 7), Number(entry.date.slice(8))).toLocaleDateString("es-CO", { day: "numeric", month: "short" });
   return `<div class="row">${badge(Ledger.fromFund(entry) ? "shield" : icon, color)}<div class="row-main"><strong>${esc(entry.name)}</strong><small>${esc(entry.category)} · ${Ledger.fromFund(entry) ? "Retiro del fondo" : income ? "Ingreso" : entry.kind === "fixed" ? "Gasto fijo" : "Gasto extra"}</small></div><div class="row-amount"><strong class="${income ? "positive" : ""}">${income ? "+" : "−"}${money(entry.amount)}</strong><small>${day}</small></div>${deleteButton(entry)}</div>`;
 }
-function movements(month, compact) {
+function movements(month) {
   const list = Ledger.records(month, selectedMonth);
   const kinds = { "Ingresos": "income", "Gastos fijos": "fixed", "Gastos extras": "extra" };
-  const filtered = compact ? list.slice(0, 4) : list.filter(e => !kinds[filter] || e.kind === kinds[filter]);
-  return `<section class="panel"><div class="panel-head"><h2>${compact ? "Movimientos recientes" : "Registro de movimientos"}</h2>${compact ? linkButton("movimientos", "Ver todos") : selectedMonth === state.active ? linkButton("salary", "Editar salario") : ""}</div>
-    ${compact ? "" : `<div class="filters">${["Todos", ...Object.keys(kinds)].map(k => `<button class="chip ${filter === k ? "active" : ""}" data-filter="${k}" aria-pressed="${filter === k}">${k}</button>`).join("")}</div>`}
+  const filtered = list.filter(e => !kinds[filter] || e.kind === kinds[filter]);
+  return `<section class="panel"><div class="panel-head"><h3>Registro de movimientos</h3>${selectedMonth === state.active ? linkButton("salary", "Editar salario") : ""}</div>
+    <div class="filters">${["Todos", ...Object.keys(kinds)].map(k => `<button class="chip ${filter === k ? "active" : ""}" data-filter="${k}" aria-pressed="${filter === k}">${k}</button>`).join("")}</div>
     <div class="recent-list">${filtered.length ? filtered.map(entryRow).join("") : '<p class="empty">Todavía no hay movimientos en esta vista.</p>'}</div></section>`;
 }
 function goalRow(goal) {
   const saved = Ledger.goalTotal(state, goal.id, selectedMonth);
   const pct = Math.min(100, Math.floor(saved / goal.target * 100));
-  return `<div class="goal purple"><div class="goal-top">${badge(goal.id === "travel" ? "travel" : "target", "purple")}<div><strong>${esc(goal.name)}</strong><small>${money(saved)} de ${money(goal.target)}</small></div><span class="goal-percent">${pct}%</span></div><div class="progress"><i style="width:${pct}%"></i></div>${page === "ahorros" ? `<small>Aporte mensual de ${money(goal.monthly)}</small>` : ""}</div>`;
+  return `<div class="goal purple"><div class="goal-top">${badge(goal.id === "travel" ? "travel" : "target", "purple")}<div><strong>${esc(goal.name)}</strong><small>${money(saved)} de ${money(goal.target)}</small></div><span class="goal-percent">${pct}%</span></div><div class="progress"><i style="width:${pct}%"></i></div><small>Aporte mensual de ${money(goal.monthly)}</small></div>`;
 }
 function fundHistory(month) {
   let balance = Ledger.reserve(state, Calendar.shift(selectedMonth, -1));
@@ -346,22 +339,20 @@ function fundHistory(month) {
     const date = Calendar.date(selectedMonth, Number(row.date.slice(-2))).toLocaleDateString("es-CO", { day: "numeric", month: "short" });
     return `<div class="row">${badge(row.amount > 0 ? "in" : "out", row.amount > 0 ? "cyan" : "coral")}<div class="row-main"><strong>${esc(row.name)}</strong><small>${date} · ${row.entryId ? "Retiro por emergencia" : "Aporte al fondo"}</small></div><div class="row-amount"><strong class="${row.amount > 0 ? "positive" : ""}">${row.amount > 0 ? "+" : ""}${money(row.amount)}</strong><small>Saldo ${money(balance)}</small></div>${row.entryId ? deleteButton({ id: row.entryId, name: row.name }) : ""}</div>`;
   }).reverse();
-  return `<section class="panel"><div class="panel-head"><div><h2>Movimientos del fondo</h2><p class="meta">${Calendar.format(selectedMonth)}</p></div></div>${rows.join("") || '<p class="empty">Este mes aún no hay aportes ni retiros.</p>'}</section>`;
+  return `<section class="panel"><div class="panel-head"><div><h3>Movimientos del fondo</h3><p class="meta">${Calendar.format(selectedMonth)}</p></div></div>${rows.join("") || '<p class="empty">Este mes aún no hay aportes ni retiros.</p>'}</section>`;
 }
-function savings(month, compact) {
+function savings(month) {
   const goals = state.goals.filter(g => g.start <= selectedMonth);
   const balance = Ledger.reserve(state, selectedMonth);
-  const emergency = `<div class="goal-top">${badge("shield", "cyan")}<div><strong>Fondo de emergencias</strong><small>${money(balance)} disponibles</small></div></div>`;
-  if (compact) return `<section class="panel"><div class="panel-head"><h2>Mis ahorros</h2>${linkButton("ahorros", "Ver detalle")}</div><div class="goals-list"><div class="goal">${emergency}</div>${goals.slice(0, 1).map(goalRow).join("")}</div></section>`;
-  return `<div class="layout"><section class="panel"><div class="panel-head"><h2>Metas de ahorro</h2>${selectedMonth === state.active ? linkButton("goal", "Crear meta") : ""}</div><div class="goals-list">${goals.length ? goals.map(goalRow).join("") : '<p class="empty">Crea una meta y elige cuánto ahorrar cada mes.</p>'}</div></section>
-    <section class="panel fund-panel"><div class="panel-head"><h2>Fondo de emergencias</h2>${selectedMonth === state.active ? edit("emergency", "Editar aporte a emergencias") : ""}</div><strong class="savings-total">${money(balance)}</strong><p class="meta">Disponible en el fondo</p><div class="divider"></div><div class="budget-line">Aporte del mes<strong>${money(month.emergency)}</strong></div><div class="budget-line">Retiros del mes<strong>${money(Ledger.withdrawals(month))}</strong></div><div class="budget-line">Sobrante al cierre<strong>${money(month.automatic)}</strong></div>${selectedMonth === state.active ? '<div class="saving-actions"><button class="button" data-action="withdraw">Registrar retiro</button></div>' : ""}</section></div>${fundHistory(month)}`;
+  return `<div class="layout"><section class="panel"><div class="panel-head"><h3>Metas de ahorro</h3></div><div class="goals-list">${goals.length ? goals.map(goalRow).join("") : '<p class="empty">Crea una meta y elige cuánto ahorrar cada mes.</p>'}</div></section>
+    <section class="panel fund-panel"><div class="panel-head"><h3>Fondo de emergencias</h3>${selectedMonth === state.active ? edit("emergency", "Editar aporte a emergencias") : ""}</div><strong class="savings-total">${money(balance)}</strong><p class="meta">Disponible en el fondo</p><div class="divider"></div><div class="budget-line">Aporte del mes<strong>${money(month.emergency)}</strong></div><div class="budget-line">Retiros del mes<strong>${money(Ledger.withdrawals(month))}</strong></div><div class="budget-line">Sobrante al cierre<strong>${money(month.automatic)}</strong></div>${selectedMonth === state.active ? '<div class="saving-actions"><button class="button" data-action="withdraw">Registrar retiro</button></div>' : ""}</section></div>${fundHistory(month)}`;
 }
 function history() {
   const keys = Object.keys(state.months).filter(key => key <= selectedMonth && state.months[key].summary).sort().reverse();
-  if (!keys.length) return '<section class="panel"><h2>Cierres mensuales</h2><p class="empty">Aquí aparecerá el primer cierre cuando termine el mes.</p></section>';
+  if (!keys.length) return '<section class="panel"><h3>Cierres mensuales</h3><p class="empty">Aquí aparecerá el primer cierre cuando termine el mes.</p></section>';
   return keys.map(key => {
     const t = state.months[key].summary;
-    return `<article class="panel history-item"><div class="panel-head"><h2>${Calendar.format(key)}</h2><button class="text-btn" data-history="${key}">Ver resumen</button></div><div class="history-grid">${[["Ingresos", t.income], ["Gastos", t.expenses], ["Emergencias", t.emergency], ["Metas de ahorro", t.goals]].map(([label, n]) => `<div><span class="meta">${label}</span><strong>${money(n)}</strong></div>`).join("")}</div></article>`;
+    return `<article class="panel history-item"><div class="panel-head"><h3>${Calendar.format(key)}</h3></div><div class="history-grid">${[["Ingresos", t.income], ["Gastos", t.expenses], ["Emergencias", t.emergency], ["Metas de ahorro", t.goals]].map(([label, n]) => `<div><span class="meta">${label}</span><strong>${money(n)}</strong></div>`).join("")}</div></article>`;
   }).join("");
 }
 function debtPage(rows, month, date) {
@@ -377,42 +368,29 @@ function debtPage(rows, month, date) {
       ${remaining && selectedMonth === state.active ? `<div class="saving-actions"><button class="button" data-pay="${esc(debt.id)}">Registrar pago</button></div>` : ""}</article>`;
   });
   const payments = Ledger.records(month, selectedMonth).filter(e => e.debtId);
-  return `<div class="layout"><section class="panel"><div class="panel-head"><h2>Progreso de pago</h2></div><div class="goals-list">${cards.join("") || '<p class="empty">Registra una deuda con su importe y número de cuotas.</p>'}</div></section>
-    <section class="panel"><div class="panel-head"><div><h2>Pagos registrados</h2><p class="meta">${Calendar.format(selectedMonth)}</p></div></div><div class="recent-list">${payments.length ? payments.map(entryRow).join("") : '<p class="empty">Este mes aún no se han registrado pagos de deudas.</p>'}</div></section></div>`;
+  return `<div class="layout"><section class="panel"><div class="panel-head"><h3>Progreso de pago</h3></div><div class="goals-list">${cards.join("") || '<p class="empty">Registra una deuda con su importe y número de cuotas.</p>'}</div></section>
+    <section class="panel"><div class="panel-head"><div><h3>Pagos registrados</h3><p class="meta">${Calendar.format(selectedMonth)}</p></div></div><div class="recent-list">${payments.length ? payments.map(entryRow).join("") : '<p class="empty">Este mes aún no se han registrado pagos de deudas.</p>'}</div></section></div>`;
 }
 function render() {
-  page = Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : "resumen";
   const month = state.months[selectedMonth], t = Ledger.totals(month);
-  $("nav").innerHTML = Object.entries(pages).map(([key, [label, icon]]) => `<a class="nav-link ${key === page ? "active" : ""}" ${key === page ? 'aria-current="page"' : ""} href="#${key}">${Icons(icon)}${label}</a>`).join("");
   $("space-label").textContent = demo ? "Vista de ejemplo" : "Mi espacio";
   document.querySelector(".avatar").innerHTML = Icons("user");
-  $("page-title").textContent = pages[page][2];
-  $("page-desc").textContent = pages[page][3];
   $("month-trigger").innerHTML = Icons("calendar") + Calendar.format(selectedMonth).replace(" de ", " ") + Icons("down");
   $("month-menu").innerHTML = Object.keys(state.months).sort().reverse().map(k => `<button data-month="${k}">${Calendar.format(k)}</button>`).join("");
-  const primary = $("main-action");
-  const [action, label] = {ahorros:["goal", "Crear meta"], deudas:["debt", "Nueva deuda"]}[page] || ["movement", "Nuevo movimiento"];
-  primary.innerHTML = Icons("plus") + label;
-  primary.dataset.action = action;
-  primary.hidden = selectedMonth !== state.active;
+  for (const button of document.querySelectorAll("[data-create]")) button.hidden = selectedMonth !== state.active;
   const alert = month.limit && t.expenses >= month.limit * .9 ? `Tus gastos alcanzaron el ${(t.expenses / month.limit * 100).toLocaleString("es-CO", { maximumFractionDigits: 1 })} % del límite mensual.` : "";
   const debts = Debts.overview(state, selectedMonth);
   const asOf = selectedMonth === state.active ? Calendar.today() : selectedMonth + "-" + Calendar.days(selectedMonth);
   const debtAlert = Debts.alertText(debts, t.balance, asOf);
   $("notice").textContent = [storageProblem, alert, debtAlert].filter(Boolean).join(" ");
-  if (debtAlert && page !== "deudas") {
-    const link = document.createElement("a");
-    link.href = "#deudas";
-    link.textContent = "Ver deudas";
-    $("notice").append(" ", link);
-  }
+  $("debt-notice").textContent = debtAlert;
+  $("debt-notice").hidden = !debtAlert;
   $("notice").hidden = !$("notice").textContent;
-  const c = $("content");
-  if (page === "resumen") c.innerHTML = metrics(t) + `<div class="layout">${chart(month)}${budget(month, t)}</div><div class="layout">${movements(month, true)}${savings(month, true)}</div>`;
-  if (page === "movimientos") c.innerHTML = movements(month, false);
-  if (page === "ahorros") c.innerHTML = savings(month, false);
-  if (page === "deudas") c.innerHTML = debtPage(debts, month, asOf);
-  if (page === "historial") c.innerHTML = history();
+  $("summary-body").innerHTML = metrics(t) + `<div class="layout">${chart(month)}${budget(month, t)}</div>`;
+  $("movement-body").innerHTML = movements(month);
+  $("savings-body").innerHTML = savings(month);
+  $("debt-body").innerHTML = debtPage(debts, month, asOf);
+  $("history-body").innerHTML = history();
   drawChart();
 }
 const Form = (() => {
@@ -613,6 +591,18 @@ const Appearance = (() => {
   function init() {
     read();
     paint();
+    for (const control of document.querySelectorAll("[data-create]")) control.insertAdjacentHTML("afterbegin", Icons("plus"));
+    if ("IntersectionObserver" in window) {
+      const observer = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("in-view");
+            observer.unobserve(entry.target);
+          }
+        }
+      });
+      document.querySelectorAll(".scroll-section").forEach(section => observer.observe(section));
+    }
     button.addEventListener("click", () => {
       preference = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
       try { localStorage.setItem(key, preference); } catch { toast("Tema aplicado para esta sesión"); }
@@ -652,11 +642,9 @@ document.addEventListener("click", event => {
   if (el.dataset.month) { selectedMonth = el.dataset.month; render(); return; }
   if (el.dataset.series) { chartMode = el.dataset.series; render(); document.querySelector(`[data-series="${chartMode}"]`)?.focus({ preventScroll: true }); return; }
   if (el.dataset.filter) { filter = el.dataset.filter; render(); document.querySelector(`[data-filter="${filter}"]`)?.focus({ preventScroll: true }); return; }
-  if (el.dataset.history) { selectedMonth = el.dataset.history; location.hash = "resumen"; return; }
   const action = el.dataset.action;
   if (!action) return;
   if (action === "close") { $("editor").close(); return; }
-  if (Object.hasOwn(pages, action)) { location.hash = action; return; }
   Form.open(action);
 });
 $("edit-form").addEventListener("change", e => Form.update(e.target));
@@ -692,7 +680,6 @@ $("edit-form").addEventListener("submit", async event => {
 });
 $("editor").querySelector('[data-action="close"]').innerHTML = Icons("close");
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenu(); });
-window.addEventListener("hashchange", render);
 window.addEventListener("resize", drawChart);
 window.addEventListener("storage", e => { if (e.key === Storage.key || e.key === null) { reloadData(); render(); } });
 let lastDay = Calendar.today();
