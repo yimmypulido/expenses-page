@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="es-CO">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,19 +9,33 @@
   <link rel="stylesheet" href="./styles.css">
   <script src="./script.js" defer></script>
 </head>
+
 <body>
+  <div class="atmosphere" aria-hidden="true"></div>
   <a class="skip" href="#main">Ir al contenido</a>
-  <header class="topbar"><div class="nav-inner">
-    <a class="brand" href="#resumen" aria-label="Nexo, resumen">
-      <svg width="31" height="32" viewBox="0 0 36 36" aria-hidden="true"><path fill="currentColor" d="M1 29 12 7h7L8 29zM13 7h7l4 11-4 8zM19 29 30 7h6L25 29z"/></svg>Nexo
-    </a>
-    <nav aria-label="Navegación principal" id="nav"></nav>
-    <div class="account"><span id="space-label"></span><button type="button" data-action="settings" class="avatar" aria-label="Configurar mis finanzas" title="Configurar mis finanzas"></button></div>
-  </div></header>
+  <header class="topbar">
+    <div class="nav-inner">
+      <a class="brand" href="#resumen" aria-label="Nexo, resumen">
+        <svg width="31" height="32" viewBox="0 0 36 36" aria-hidden="true">
+          <path fill="currentColor" d="M1 29 12 7h7L8 29zM13 7h7l4 11-4 8zM19 29 30 7h6L25 29z" />
+        </svg>Nexo
+      </a>
+      <nav aria-label="Navegación principal" id="nav"></nav>
+      <div class="account"><span id="space-label"></span><button type="button" id="theme-toggle" class="theme-toggle" aria-label="Cambiar tema"></button><button type="button" data-action="settings" class="avatar"
+          aria-label="Configurar mis finanzas" title="Configurar mis finanzas"></button></div>
+    </div>
+  </header>
   <main id="main" tabindex="-1">
     <header class="page-head">
-      <div><h1 id="page-title"></h1><p id="page-desc"></p></div>
-      <div class="actions"><div class="month-wrap"><button id="month-trigger" class="button period" aria-expanded="false" aria-controls="month-menu"></button><div id="month-menu" class="menu" hidden></div></div>
+      <div>
+        <h1 id="page-title"></h1>
+        <p id="page-desc"></p>
+      </div>
+      <div class="actions">
+        <div class="month-wrap"><button id="month-trigger" class="button period" aria-expanded="false"
+            aria-controls="month-menu"></button>
+          <div id="month-menu" class="menu" hidden></div>
+        </div>
         <button class="button primary" id="main-action"></button>
       </div>
     </header>
@@ -28,10 +43,18 @@
     <div id="content"></div>
   </main>
   <dialog id="editor" aria-labelledby="dialog-title">
-    <form id="edit-form"><div class="dialog-head"><h2 id="dialog-title"></h2><button type="button" class="icon-button" data-action="close" aria-label="Cerrar"></button></div>
-      <div id="fields"></div><p class="error" id="form-error" role="alert"></p>
-      <div class="dialog-actions"><button type="button" data-action="close" class="button">Cancelar</button><button class="button primary" type="submit">Guardar</button></div>
+    <form id="edit-form">
+      <div class="dialog-head">
+        <h2 id="dialog-title"></h2><button type="button" class="icon-button" data-action="close"
+          aria-label="Cerrar"></button>
+      </div>
+      <div id="fields"></div>
+      <p class="error" id="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" data-action="close" class="button">Cancelar</button><button
+          class="button primary" type="submit">Guardar</button></div>
     </form>
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
-</body></html>
+</body>
+
+</html>

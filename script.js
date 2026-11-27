@@ -24,11 +24,57 @@ const Ledger = (() => {
     version: 1, salary: 0, limit: 0, recurring: [], goals: [], active: key,
     months: { [key]: { salary: 0, limit: 0, emergency: 0, automatic: 0, contributions: {}, entries: [] } }
   });
+  const fromFund = entry => entry.funding === "reserve" && entry.kind === "extra" && entry.category === "Emergencias";
+  const withdrawals = month => sum(month.entries.filter(fromFund), entry => entry.amount);
+  const fundChange = month => month.emergency + month.automatic - withdrawals(month);
+  const reserve = (state, through = state.active) =>
+    sum(Object.entries(state.months).filter(([key]) => key <= through), ([, month]) => fundChange(month));
+  function deposits(month, key) {
+    if (month.deposits) return month.deposits;
+    return month.emergency ? [{ name: "Aporte del mes", date: key + "-01", amount: month.emergency }] : [];
+  }
+  function journal(month, key) {
+    const rows = [
+      ...deposits(month, key),
+      ...month.entries.filter(fromFund).map(e => ({ name: e.name, date: e.date, amount: -e.amount, entryId: e.id }))
+    ];
+    rows.sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
+    if (month.automatic) rows.push({ name: "Sobrante al cierre", date: key + "-" + Calendar.days(key), amount: month.automatic });
+    return rows;
+  }
+  function verifyFund(state) {
+    let balance = 0;
+    for (const key of Object.keys(state.months).sort()) {
+      for (const row of journal(state.months[key], key)) {
+        balance += row.amount;
+        if (balance < 0) throw Error("El fondo no tiene saldo suficiente en la fecha del movimiento. Revisa la fecha o el valor.");
+      }
+    }
+  }
+  function closeMonth(month) {
+    month.automatic = 0;
+    const result = totals(month);
+    month.automatic = Math.max(0, Math.min(month.limit - result.expenses, result.balance));
+    month.summary = totals(month);
+  }
+  function remove(state, key, id, stopRecurring) {
+    const month = state.months[key];
+    if (!month || !records(month, key).some(e => e.id === id)) throw Error("Este movimiento ya se eliminó.");
+    if (id === "salary") {
+      month.salary = 0;
+      if (stopRecurring) state.salary = 0;
+    } else {
+      month.entries = month.entries.filter(e => e.id !== id);
+      if (stopRecurring) state.recurring = state.recurring.filter(e => e.id !== id);
+    }
+    if (key < state.active) closeMonth(month);
+    verifyFund(state);
+  }
   function totals(month) {
     const income = month.salary + sum(month.entries.filter(e => e.kind === "income"), e => e.amount);
     const expenses = sum(month.entries.filter(e => e.kind !== "income"), e => e.amount);
     const goals = sum(Object.values(month.contributions), n => n);
-    const emergency = month.emergency + month.automatic;
+    const emergency = fundChange(month);
     return { income, expenses, goals, emergency, savings: goals + emergency, balance: income - expenses - goals - emergency };
   }
   const goalTotal = (state, id, through = state.active) =>
@@ -41,9 +87,7 @@ const Ledger = (() => {
     while (state.active < until) {
       const previous = state.active;
       const month = state.months[previous];
-      const result = totals(month);
-      month.automatic = Math.max(0, Math.min(month.limit - result.expenses, result.balance));
-      month.summary = totals(month);
+      closeMonth(month);
       const next = Calendar.shift(previous, 1);
       const entries = state.recurring.map(item => ({ ...item, date: next + "-01" }));
       const fresh = { salary: state.salary, limit: state.limit, emergency: 0, automatic: 0, contributions: {}, entries };
@@ -82,10 +126,11 @@ const Ledger = (() => {
       const end = key === current ? new Date().getDate() : Calendar.days(key);
       month.entries = samples.filter(([d]) => d <= end).map(([d, kind, name, category, amount], index) =>
         ({ id: "sample-" + index, kind, name, category, amount, date: key + "-" + Calendar.pad(d) }));
+      if (i === 2 && end >= 3) month.entries.push({ id: "sample-emergency", name: "Reparación urgente", date: key + "-03", kind: "extra", category: "Emergencias", funding: "reserve", amount: 80000 });
     }
     return state;
   }
-  return { empty, totals, advance, records, demo, goalTotal, contribute };
+  return { empty, totals, advance, records, demo, goalTotal, contribute, reserve, fromFund, deposits, journal, verifyFund, remove, withdrawals };
 })();
 
 const Storage = (() => {
@@ -108,6 +153,9 @@ const Storage = (() => {
 
 const Icons = (() => {
   const paths = {
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',
+    moon: '<path d="M20 14A8.5 8.5 0 0 1 10 4a8.5 8.5 0 1 0 10 10Z"/>',
+    trash: '<path d="M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7"/>',
     grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
     exchange: '<path d="M3 7h16m-4-4 4 4-4 4M21 17H5m4-4-4 4 4 4"/>',
     savings: '<path d="M4 10c0-4 4-6 8-6l3 1 4-2v5l2 2v5l-3 1-1 4h-3l-1-2H9l-1 2H5l-1-5-2-2v-3zM9 7h4"/><circle cx="17" cy="10" r=".7"/>',
@@ -145,6 +193,7 @@ const pages = {
 };
 let state, demo, selectedMonth, storageProblem = "";
 let page = "resumen", chartMode = "Saldo", filter = "Todos", editorMode = "", editorMonth = "";
+let removal = null;
 function reloadData() {
   try {
     state = Storage.latest();
@@ -180,7 +229,8 @@ function drawChart() {
   const month = state.months[selectedMonth];
   const days = Calendar.days(selectedMonth);
   const end = selectedMonth === Calendar.current() ? new Date().getDate() : days;
-  let income = month.salary, expense = 0;
+  let income = month.salary, expense = 0, emergency = 0;
+  const fundRows = Ledger.journal(month, selectedMonth);
   const values = [];
   const goals = Object.values(month.contributions).reduce((a, b) => a + b, 0);
   for (let d = 1; d <= end; d++) {
@@ -188,7 +238,8 @@ function drawChart() {
       if (item.kind === "income") income += item.amount;
       else expense += item.amount;
     }
-    values.push(chartMode === "Ingresos" ? income : chartMode === "Gastos" ? expense : income - expense - goals - month.emergency - (d === days ? month.automatic : 0));
+    emergency += fundRows.filter(row => Number(row.date.slice(-2)) === d).reduce((n, row) => n + row.amount, 0);
+    values.push(chartMode === "Ingresos" ? income : chartMode === "Gastos" ? expense : income - expense - goals - emergency);
   }
   const w = Math.max(230, box.clientWidth), h = box.clientHeight, left = 52, right = w - 11, top = 12, bottom = h - 25;
   const lo = Math.min(...values), hi = Math.max(...values);
@@ -203,10 +254,10 @@ function drawChart() {
   const points = values.map((v, i) => [x(i + 1), y(v)]);
   const line = points.map(([px, py], i) => (i ? "L" : "M") + px.toFixed(2) + " " + py.toFixed(2)).join(" ");
   const [lastX, lastY] = points.at(-1);
-  const color = { Saldo: "#70dcd5", Ingresos: "#c0f783", Gastos: "#f39d93" }[chartMode];
+  const color = { Saldo: "var(--cyan)", Ingresos: "var(--lime)", Gastos: "var(--coral)" }[chartMode];
   const axis = Array.from({ length: Math.round((ceil - floor) / step) + 1 }, (_, i) => {
     const val = floor + i * step, py = y(val);
-    return `<path d="M${left} ${py}H${right}" stroke="#35363a" stroke-dasharray="3 5"/><text x="0" y="${py + 4}">${short(val)}</text>`;
+    return `<path d="M${left} ${py}H${right}" stroke="var(--line)" stroke-dasharray="3 5"/><text x="0" y="${py + 4}">${short(val)}</text>`;
   }).join("");
   const label = Calendar.date(selectedMonth).toLocaleDateString("es-CO", { month: "short" }).replace(".", "");
   box.innerHTML = `<svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${chartMode} al día ${end}: ${money(values.at(-1))}"><defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${color}" stop-opacity=".24"/><stop offset="100%" stop-color="${color}" stop-opacity=".01"/></linearGradient></defs>${axis}<path d="${line} L${lastX} ${bottom} H${left}Z" fill="url(#area)"/><path d="${line}" fill="none" stroke="${color}" stroke-width="2.6" stroke-linejoin="round"/><circle cx="${lastX}" cy="${lastY}" r="4" fill="${color}" stroke="#191a1e" stroke-width="2"/>${[1, 6, 12, 18, 24, days].map(d => `<text x="${x(d)}" y="${h - 2}" text-anchor="${d === 1 ? "start" : d === days ? "end" : "middle"}">${d} ${label}</text>`).join("")}${points.map(([px, py], i) => `<circle cx="${px}" cy="${py}" r="7" fill="transparent"><title>${i + 1} ${label} · ${money(values[i])}</title></circle>`).join("")}</svg>`;
@@ -221,12 +272,15 @@ function budget(month, totals) {
     <div class="budget-line"><i class="dot" style="background:#696b71"></i>${available < 0 ? "Exceso" : "Disponible"}<strong>${month.limit ? money(Math.abs(available)) : "—"}</strong></div>
     <div class="divider"></div><div class="limit-total">Límite mensual<b>${month.limit ? money(month.limit) : "Sin definir"}</b></div></article>`;
 }
+function deleteButton(entry) {
+  return `<button type="button" class="icon-button delete-button" data-remove="${esc(entry.id)}" aria-label="Eliminar ${esc(entry.name)}" title="Eliminar movimiento">${Icons("trash")}</button>`;
+}
 function entryRow(entry) {
   const income = entry.kind === "income";
   const icon = income ? "brief" : ({ Salidas: "coffee", Arriendo: "home", Alimentación: "bag" }[entry.category] || "wallet");
   const color = income ? "cyan" : entry.kind === "fixed" ? "purple" : "coral";
   const day = Calendar.date(entry.date.slice(0, 7), Number(entry.date.slice(8))).toLocaleDateString("es-CO", { day: "numeric", month: "short" });
-  return `<div class="row">${badge(icon, color)}<div class="row-main"><strong>${esc(entry.name)}</strong><small>${esc(entry.category)} · ${income ? "Ingreso" : entry.kind === "fixed" ? "Gasto fijo" : "Gasto extra"}</small></div><div class="row-amount"><strong class="${income ? "positive" : ""}">${income ? "+" : "−"}${money(entry.amount)}</strong><small>${day}</small></div></div>`;
+  return `<div class="row">${badge(Ledger.fromFund(entry) ? "shield" : icon, color)}<div class="row-main"><strong>${esc(entry.name)}</strong><small>${esc(entry.category)} · ${Ledger.fromFund(entry) ? "Retiro del fondo" : income ? "Ingreso" : entry.kind === "fixed" ? "Gasto fijo" : "Gasto extra"}</small></div><div class="row-amount"><strong class="${income ? "positive" : ""}">${income ? "+" : "−"}${money(entry.amount)}</strong><small>${day}</small></div>${deleteButton(entry)}</div>`;
 }
 function movements(month, compact) {
   const list = Ledger.records(month, selectedMonth);
@@ -241,15 +295,22 @@ function goalRow(goal) {
   const pct = Math.min(100, Math.floor(saved / goal.target * 100));
   return `<div class="goal purple"><div class="goal-top">${badge(goal.id === "travel" ? "travel" : "target", "purple")}<div><strong>${esc(goal.name)}</strong><small>${money(saved)} de ${money(goal.target)}</small></div><span class="goal-percent">${pct}%</span></div><div class="progress"><i style="width:${pct}%"></i></div>${page === "ahorros" ? `<small>Aporte mensual de ${money(goal.monthly)}</small>` : ""}</div>`;
 }
-function reserve(through) {
-  return Object.entries(state.months).filter(([key]) => key <= through).reduce((n, [, m]) => n + m.emergency + m.automatic, 0);
+function fundHistory(month) {
+  let balance = Ledger.reserve(state, Calendar.shift(selectedMonth, -1));
+  const rows = Ledger.journal(month, selectedMonth).map(row => {
+    balance += row.amount;
+    const date = Calendar.date(selectedMonth, Number(row.date.slice(-2))).toLocaleDateString("es-CO", { day: "numeric", month: "short" });
+    return `<div class="row">${badge(row.amount > 0 ? "in" : "out", row.amount > 0 ? "cyan" : "coral")}<div class="row-main"><strong>${esc(row.name)}</strong><small>${date} · ${row.entryId ? "Retiro por emergencia" : "Aporte al fondo"}</small></div><div class="row-amount"><strong class="${row.amount > 0 ? "positive" : ""}">${row.amount > 0 ? "+" : ""}${money(row.amount)}</strong><small>Saldo ${money(balance)}</small></div>${row.entryId ? deleteButton({ id: row.entryId, name: row.name }) : ""}</div>`;
+  }).reverse();
+  return `<section class="panel"><div class="panel-head"><div><h2>Movimientos del fondo</h2><p class="meta">${Calendar.format(selectedMonth)}</p></div></div>${rows.join("") || '<p class="empty">Este mes aún no hay aportes ni retiros.</p>'}</section>`;
 }
 function savings(month, compact) {
   const goals = state.goals.filter(g => g.start <= selectedMonth);
-  const emergency = `<div class="goal-top">${badge("shield", "cyan")}<div><strong>Fondo de emergencias</strong><small>${money(reserve(selectedMonth))} acumulados</small></div></div>`;
+  const balance = Ledger.reserve(state, selectedMonth);
+  const emergency = `<div class="goal-top">${badge("shield", "cyan")}<div><strong>Fondo de emergencias</strong><small>${money(balance)} disponibles</small></div></div>`;
   if (compact) return `<section class="panel"><div class="panel-head"><h2>Mis ahorros</h2>${linkButton("ahorros", "Ver detalle")}</div><div class="goals-list"><div class="goal">${emergency}</div>${goals.slice(0, 1).map(goalRow).join("")}</div></section>`;
   return `<div class="layout"><section class="panel"><div class="panel-head"><h2>Metas de ahorro</h2>${selectedMonth === state.active ? linkButton("goal", "Crear meta") : ""}</div><div class="goals-list">${goals.length ? goals.map(goalRow).join("") : '<p class="empty">Crea una meta y elige cuánto ahorrar cada mes.</p>'}</div></section>
-    <section class="panel"><div class="panel-head"><h2>Fondo de emergencias</h2>${selectedMonth === state.active ? edit("emergency", "Editar aporte a emergencias") : ""}</div><strong class="savings-total" style="display:block">${money(reserve(selectedMonth))}</strong><p class="meta">Total acumulado</p><div class="divider"></div><div class="budget-line">Aporte del mes<strong>${money(month.emergency)}</strong></div><div class="budget-line">Sobrante al cierre<strong>${money(month.automatic)}</strong></div></section></div>`;
+    <section class="panel fund-panel"><div class="panel-head"><h2>Fondo de emergencias</h2>${selectedMonth === state.active ? edit("emergency", "Editar aporte a emergencias") : ""}</div><strong class="savings-total">${money(balance)}</strong><p class="meta">Disponible en el fondo</p><div class="divider"></div><div class="budget-line">Aporte del mes<strong>${money(month.emergency)}</strong></div><div class="budget-line">Retiros del mes<strong>${money(Ledger.withdrawals(month))}</strong></div><div class="budget-line">Sobrante al cierre<strong>${money(month.automatic)}</strong></div>${selectedMonth === state.active ? '<div class="saving-actions"><button class="button" data-action="withdraw">Registrar retiro</button></div>' : ""}</section></div>${fundHistory(month)}`;
 }
 function history() {
   const keys = Object.keys(state.months).filter(key => key <= selectedMonth && state.months[key].summary).sort().reverse();
@@ -289,7 +350,11 @@ const Form = (() => {
   const options = rows => rows.map(([val, title]) => `<option value="${val}">${title}</option>`).join("");
   const categories = { fixed: ["Arriendo", "Suscripciones", "Mensualidades", "Créditos", "Otro"], extra: ["Salidas", "Emergencias", "Alimentación", "Transporte", "Otro"], income: ["Freelance", "Ventas", "Regalos", "Otro"] };
   const types = [["extra", "Gasto extra"], ["fixed", "Gasto fijo"], ["income", "Ingreso extra"], ["salary", "Salario mensual"]];
-  const titles = { movement: "Nuevo movimiento", salary: "Salario mensual", limit: "Límite de gastos", emergency: "Aporte a emergencias", goal: "Nueva meta de ahorro", settings: "Configurar mis finanzas" };
+  const titles = { movement: "Nuevo movimiento", salary: "Salario mensual", limit: "Límite de gastos", emergency: "Aporte a emergencias", goal: "Nueva meta de ahorro", settings: "Configurar mis finanzas", withdraw: "Retiro por emergencia", remove: "Eliminar movimiento" };
+  let exampleOnly = false;
+  function fundingFields() {
+    return `<label id="funding-field" hidden>Pagar con<select name="funding" disabled><option value="reserve">Fondo de emergencias</option><option value="balance">Saldo disponible</option></select></label>`;
+  }
   function movementFields(kind) {
     const live = demo ? Ledger.empty() : state;
     if (kind === "salary") return amount("amount", "Salario mensual (COP)", live.salary || "", 0) + '<p class="helper">Este salario se aplicará cada mes hasta que lo actualices.</p>';
@@ -297,25 +362,40 @@ const Form = (() => {
     return nameInput("name", "Descripción", kind === "income" ? "Ej. Proyecto freelance" : "Ej. Compra de mercado") +
       `<label>Categoría<select name="category">${options(categories[kind].map(v => [v, v]))}</select></label>` +
       nameInput("custom", "Nombre de la categoría", "Ej. Educación").replace("<label>", '<label id="custom-label" hidden>').replace(" required", " disabled") +
+      (kind === "extra" ? fundingFields() : "") +
       amount("amount", "Valor (COP)") + `<label>Fecha<input name="date" type="date" required min="${Calendar.current()}-01" max="${date}" value="${date}"></label>` +
       (kind === "fixed" ? '<label>Frecuencia<select name="recurrence"><option value="monthly">Repetir cada mes</option><option value="once">Solo este mes</option></select></label>' : "");
   }
-  function open(mode) {
+  function open(mode, entry = null) {
     editorMode = mode;
-    editorMonth = Calendar.current();
-    const live = demo ? Ledger.empty() : state;
+    editorMonth = state.active;
+    removal = entry ? { key: selectedMonth, entry: { ...entry } } : null;
+    exampleOnly = demo && (mode === "remove" || mode === "withdraw");
+    const live = demo && !exampleOnly ? Ledger.empty() : state;
     const month = live.months[live.active];
     let fields = "";
     if (mode === "movement") fields = `<label>Tipo de movimiento<select name="kind">${options(types)}</select></label><div id="movement-inputs">${movementFields("extra")}</div>`;
+    if (mode === "withdraw") fields = `<p class="helper">Disponible en el fondo <strong>${money(Ledger.reserve(live))}</strong></p>` +
+      nameInput("name", "Motivo de la emergencia", "Ej. Reparación urgente") + amount("amount", "Valor del retiro (COP)") +
+      `<label>Fecha del gasto<input name="date" type="date" required min="${live.active}-01" max="${Calendar.today()}" value="${Calendar.today()}"></label><p class="helper">Este retiro se registrará como gasto extra en la categoría Emergencias.</p>`;
+    if (mode === "remove") {
+      fields = `<p class="helper">¿Eliminar <strong>${esc(entry.name)}</strong> por <strong>${money(entry.amount)}</strong> de ${Calendar.format(selectedMonth).toLowerCase()}?</p>`;
+      if (Ledger.fromFund(entry)) fields += '<p class="helper">El valor del retiro volverá al fondo de emergencias.</p>';
+      if (entry.id === "salary" || live.recurring.some(e => e.id === entry.id)) fields += '<label>Repetición mensual<select name="scope"><option value="once">Eliminar solo este movimiento</option><option value="future">Eliminar y detener futuras repeticiones</option></select></label>';
+    }
     if (mode === "settings" || mode === "salary") fields += amount("salary", "Salario mensual (COP)", live.salary || "", 0) + '<p class="helper">Se repite cada mes. Puedes actualizarlo si cambia tu sueldo.</p>';
     if (mode === "settings" || mode === "limit") fields += amount("limit", "Límite mensual de gastos (COP)", live.limit || "", mode === "settings" ? 0 : 1) + '<p class="helper">Recibirás una alerta al usar el 90 % del límite. Al cierre, el sobrante del presupuesto disponible pasa a emergencias.</p>';
     if (mode === "emergency") fields = amount("emergency", "Aporte de este mes (COP)", month.emergency, 0) + '<p class="helper">Este valor se descuenta del saldo y se define de nuevo cada mes.</p>';
     if (mode === "goal") fields = nameInput("name", "Nombre de la meta", "Ej. Mi computador") + amount("target", "Valor de la meta (COP)") + amount("monthly", "Aporte mensual (COP)") + '<p class="helper">El primer aporte se descuenta este mes. Los aportes terminan al alcanzar la meta.</p>';
-    if (demo) fields = '<p class="helper">Tu primer registro inicia tu espacio personal con saldo en cero y sin los datos de ejemplo.</p>' + fields;
+    if (demo) fields = (exampleOnly ? '<p class="helper">Estás probando el registro de ejemplo.</p>' : '<p class="helper">Tu primer registro inicia tu espacio personal con saldo en cero y sin los datos de ejemplo.</p>') + fields;
+    const submit = $("edit-form").querySelector('[type="submit"]');
+    submit.textContent = mode === "remove" ? "Eliminar" : mode === "withdraw" ? "Registrar retiro" : "Guardar";
+    submit.classList.toggle("destructive", mode === "remove");
     $("dialog-title").textContent = titles[mode];
     $("fields").innerHTML = fields;
     $("form-error").textContent = "";
     $("editor").showModal();
+    if (mode === "remove") $("editor").querySelector(".dialog-actions [data-action=close]").focus();
   }
   function update(target) {
     if (target.name === "kind") $("movement-inputs").innerHTML = movementFields(target.value);
@@ -324,6 +404,11 @@ const Form = (() => {
       custom.hidden = !show;
       custom.firstElementChild.disabled = !show;
       custom.firstElementChild.required = show;
+      const funding = $("funding-field");
+      if (funding) {
+        funding.hidden = target.value !== "Emergencias";
+        funding.querySelector("select").disabled = funding.hidden;
+      }
     }
   }
   function apply(data, source) {
@@ -336,12 +421,22 @@ const Form = (() => {
     };
     const label = k => { const v = get(k); if (!v) throw Error("Completa el nombre o la descripción."); return v.slice(0, 70); };
     const id = () => crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
+    if (editorMode === "remove") {
+      const { key, entry } = removal;
+      const latest = Ledger.records(source.months[key], key).find(e => e.id === entry.id);
+      if (latest?.amount !== entry.amount) throw Error("El movimiento cambió. Cierra la ventana y revisa el registro.");
+      Ledger.remove(source, key, entry.id, get("scope") === "future");
+      return;
+    }
     if (editorMode === "settings" || editorMode === "salary") month.salary = source.salary = num("salary", 0);
     if (editorMode === "settings" || editorMode === "limit") month.limit = source.limit = num("limit", editorMode === "settings" ? 0 : 1);
     if (editorMode === "emergency") {
       const n = num("emergency", 0);
       if (n > Math.max(month.emergency, Ledger.totals(month).balance + month.emergency)) throw Error("El aporte supera tu saldo disponible.");
+      const delta = n - month.emergency;
+      if (delta) month.deposits = [...Ledger.deposits(month, source.active), { name: delta > 0 ? "Aporte al fondo" : "Ajuste del aporte", date: Calendar.today(), amount: delta }];
       month.emergency = n;
+      Ledger.verifyFund(source);
     }
     if (editorMode === "goal") {
       const goal = { id: id(), name: label("name"), target: num("target"), monthly: num("monthly"), start: source.active };
@@ -349,19 +444,26 @@ const Form = (() => {
       source.goals.push(goal);
       Ledger.contribute(source, month, goal, Calendar.shift(source.active, -1));
     }
-    if (editorMode === "movement") {
-      const kind = get("kind");
+    if (editorMode === "movement" || editorMode === "withdraw") {
+      const withdrawal = editorMode === "withdraw";
+      const kind = withdrawal ? "extra" : get("kind");
       if (kind === "salary") month.salary = source.salary = num("amount", 0);
       else {
         const date = get("date");
-        if (!categories[kind] || !categories[kind].includes(get("category")) || date.slice(0, 7) !== source.active || date > Calendar.today()) throw Error("Revisa la categoría y la fecha del movimiento.");
-        const entry = { id: id(), kind, date, name: label("name"), amount: num("amount"), category: get("category") === "Otro" ? label("custom") : get("category") };
+        const category = withdrawal ? "Emergencias" : get("category");
+        if (!categories[kind]?.includes(category) || date.slice(0, 7) !== source.active || date > Calendar.today()) throw Error("Revisa la categoría y la fecha del movimiento.");
+        const entry = { id: id(), kind, date, name: label("name"), amount: num("amount"), category: category === "Otro" ? label("custom") : category };
+        if (withdrawal || get("funding") === "reserve") {
+          if (kind !== "extra" || category !== "Emergencias") throw Error("Para retirar del fondo, selecciona la categoría Emergencias.");
+          entry.funding = "reserve";
+        }
         month.entries.push(entry);
+        if (Ledger.fromFund(entry)) Ledger.verifyFund(source);
         if (kind === "fixed" && get("recurrence") === "monthly") source.recurring.push({ ...entry });
       }
     }
   }
-  return { open, update, apply };
+  return { open, update, apply, get exampleOnly() { return exampleOnly; } };
 })();
 
 function toast(msg) {
@@ -374,6 +476,61 @@ function closeMenu() {
   $("month-menu").hidden = true;
   $("month-trigger").setAttribute("aria-expanded", "false");
 }
+const Appearance = (() => {
+  const key = "nexo.apariencia";
+  const system = matchMedia("(prefers-color-scheme: dark)");
+  const pointer = matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
+  const button = $("theme-toggle");
+  let preference, activeCard;
+  function read() {
+    try { preference = localStorage.getItem(key); } catch { preference = null; }
+  }
+  function paint() {
+    const dark = preference === "dark" || (preference !== "light" && system.matches);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    button.innerHTML = Icons("sun") + Icons("moon");
+    button.setAttribute("aria-label", "Modo oscuro");
+    button.setAttribute("aria-pressed", String(dark));
+    button.title = dark ? "Cambiar a modo claro" : "Cambiar a modo oscuro";
+    document.querySelector('meta[name="theme-color"]').content = dark ? "#101613" : "#f1f5ed";
+  }
+  function resetTilt() {
+    if (!activeCard) return;
+    activeCard.removeAttribute("data-tilted");
+    activeCard.style.removeProperty("--tilt-x");
+    activeCard.style.removeProperty("--tilt-y");
+    activeCard = null;
+  }
+  function tilt(event) {
+    const card = event.target.closest(".panel, .metric");
+    if (!pointer.matches || event.pointerType === "touch" || !card) return resetTilt();
+    if (card !== activeCard) resetTilt();
+    activeCard = card;
+    const rect = card.getBoundingClientRect();
+    const norm = (value, size) => Math.max(-1, Math.min(1, value / size * 2 - 1));
+    card.style.setProperty("--tilt-x", (-norm(event.clientY - rect.top, rect.height) * 2.7).toFixed(2) + "deg");
+    card.style.setProperty("--tilt-y", (norm(event.clientX - rect.left, rect.width) * 2.7).toFixed(2) + "deg");
+    card.dataset.tilted = "";
+  }
+  function init() {
+    read();
+    paint();
+    button.addEventListener("click", () => {
+      preference = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      try { localStorage.setItem(key, preference); } catch { toast("Tema aplicado para esta sesión"); }
+      paint();
+    });
+    system.addEventListener("change", paint);
+    window.addEventListener("storage", event => {
+      if (event.key === key || event.key === null) { read(); paint(); }
+    });
+    $("content").addEventListener("pointermove", tilt, { passive: true });
+    $("content").addEventListener("pointerleave", resetTilt);
+    pointer.addEventListener("change", resetTilt);
+    $("editor").addEventListener("close", resetTilt);
+  }
+  return { init };
+})();
 document.addEventListener("click", event => {
   const el = event.target.closest("button");
   if (el?.id === "month-trigger") {
@@ -384,6 +541,11 @@ document.addEventListener("click", event => {
   }
   closeMenu();
   if (!el) return;
+  if (el.dataset.remove) {
+    const entry = Ledger.records(state.months[selectedMonth], selectedMonth).find(e => e.id === el.dataset.remove);
+    if (entry) Form.open("remove", entry);
+    return;
+  }
   if (el.dataset.month) { selectedMonth = el.dataset.month; render(); return; }
   if (el.dataset.series) { chartMode = el.dataset.series; render(); document.querySelector(`[data-series="${chartMode}"]`)?.focus({ preventScroll: true }); return; }
   if (el.dataset.filter) { filter = el.dataset.filter; render(); document.querySelector(`[data-filter="${filter}"]`)?.focus({ preventScroll: true }); return; }
@@ -397,25 +559,32 @@ document.addEventListener("click", event => {
 $("edit-form").addEventListener("change", e => Form.update(e.target));
 $("edit-form").addEventListener("submit", async event => {
   event.preventDefault();
+  const submit = event.target.querySelector('[type="submit"]');
+  if (submit.disabled) return;
+  submit.disabled = true;
   const data = new FormData(event.target);
   const save = () => {
-    const candidate = Storage.latest() || Ledger.empty();
+    const saved = Storage.latest();
+    if (Form.exampleOnly && (saved || !demo)) throw Error("Tu espacio personal ya está activo. Cierra esta ventana y revisa tus datos.");
+    const candidate = Form.exampleOnly ? structuredClone(state) : saved || Ledger.empty();
     if (editorMonth !== candidate.active) throw Error("El mes cambió. Cierra este formulario y vuelve a abrirlo.");
     Form.apply(data, candidate);
-    Storage.save(candidate);
+    if (!Form.exampleOnly) Storage.save(candidate);
     state = candidate;
-    demo = false;
+    demo = Form.exampleOnly;
     storageProblem = "";
-    selectedMonth = state.active;
+    selectedMonth = editorMode === "remove" ? removal.key : state.active;
   };
   try {
     if (navigator.locks) await navigator.locks.request(Storage.key, save);
     else save();
     $("editor").close();
     render();
-    toast("Cambios guardados en este dispositivo");
+    toast(Form.exampleOnly ? "Ejemplo actualizado" : editorMode === "remove" ? "Movimiento eliminado" : "Cambios guardados en este dispositivo");
   } catch (error) {
     $("form-error").textContent = error.name === "QuotaExceededError" || error.name === "SecurityError" ? "No se pudo guardar. Comprueba el espacio y los permisos de almacenamiento." : error.message;
+  } finally {
+    submit.disabled = false;
   }
 });
 $("editor").querySelector('[data-action="close"]').innerHTML = Icons("close");
@@ -429,5 +598,6 @@ function checkMonth() {
 window.addEventListener("focus", checkMonth);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkMonth(); });
 setInterval(checkMonth, 30000);
+Appearance.init();
 reloadData();
 render();
